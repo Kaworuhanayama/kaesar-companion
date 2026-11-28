@@ -1,0 +1,23 @@
+{
+ "format": 1,
+ "skins": [
+  {
+   "id": "marco-aurelio",
+   "name": "Marco Aurelio",
+   "author": "Kaesar (ejemplo)",
+   "version": "1.0",
+   "description": "Emperador filósofo en bronce. Tranquilo, sabio y estoico.",
+   "zip": "workshop/skins/marco-aurelio.zip",
+   "preview": "workshop/skins/marco-aurelio.png"
+  },
+  {
+   "id": "nyra-hielo",
+   "name": "Nyra Hielo",
+   "author": "Kaesar (ejemplo)",
+   "version": "1.0",
+   "description": "Nyra en versión glaciar: pelo blanco y azul, neón cian. Ejemplo de skin a color.",
+   "zip": "workshop/skins/nyra-hielo.zip",
+   "preview": "workshop/skins/nyra-hielo.png"
+  }
+ ]
+}

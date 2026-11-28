@@ -1,0 +1,7 @@
+# Librerias de Kaesar en Windows (las instala Instalar.bat y, si cambian, las actualizaciones).
+PySide6-Essentials
+pycairo
+pillow
+mss
+sounddevice
+cryptography

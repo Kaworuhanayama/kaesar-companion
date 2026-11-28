@@ -1,0 +1,27 @@
+KAESAR PARA WINDOWS 10/11
+=========================
+
+Un busto de marmol con IA que vive encima de tu barra de tareas.
+Habla contigo (por texto o voz), abre programas y, si se lo permites,
+maneja tu PC. Usa TU cuenta de Claude (Pro o Max), sin API key.
+
+INSTALAR
+1. Clic derecho sobre el zip > "Extraer todo".
+2. Doble clic en Instalar.bat.
+   Si Windows avisa: "Mas informacion" > "Ejecutar de todas formas".
+3. Espera (descarga ~1 GB la primera vez). Cuando se abra el navegador,
+   entra con tu cuenta de Claude.
+4. Kaesar aparece sobre la barra de tareas.
+
+USAR
+- Clic en Kaesar: escribirle.  Clic derecho: menu.
+- Alt + Z: hablarle por voz.
+- Ajustes: menu Inicio > "Kaesar - Ajustes" (o clic derecho > Ajustes).
+- Para que maneje el PC: Ajustes > Permisos > Nivel de control: Total.
+  Te pedira permiso antes de cada comando.
+
+QUITARLO
+- Menu Inicio > "Desinstalar Kaesar", o Desinstalar.bat.
+
+SI ALGO FALLA
+- Ajustes > Sistema > "Ver registro" y mandale ese archivo a quien te paso Kaesar.
