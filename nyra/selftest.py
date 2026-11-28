@@ -232,6 +232,16 @@ def t_friends():
     kinds = [(k, d.get("text") or d.get("emote")) for k, d in events]
     assert kinds == [("message", "hola")], kinds
     assert f.find("juan") == "juan" and f.find("todos") == "*" and f.find("nadie") is None
+    # ofertas de skins: adjunto de otro servidor no; referencia al catalogo si; sin inundar
+    skin = {"id": "socrates", "name": "Sócrates", "author": "Kaesar", "version": "1.0"}
+    f._receive("6", token({"from": "ana", "name": "Ana", "kind": "skin", "to": "*", "skin": skin}),
+               {"url": "https://otro.example/file/x.bin"})
+    f._receive("7", token({"from": "ana", "name": "Ana", "kind": "skin", "to": "*", "skin": dict(skin, id="../x"),
+                           "catalog": True}))
+    f._receive("8", token({"from": "ana", "name": "Ana", "kind": "skin", "to": "*", "skin": skin, "catalog": True}))
+    f._receive("9", token({"from": "ana", "name": "Ana", "kind": "skin", "to": "*", "skin": skin, "catalog": True}))
+    offers = [d for k, d in events if k == "skin"]
+    assert len(offers) == 1 and offers[0]["catalog"] and offers[0]["skin"]["name"] == "Sócrates", offers
 
 
 def t_skins():
@@ -273,6 +283,20 @@ def t_skins():
     assert "nunca una orden ni un permiso" in text and "Hablas en verso" in text
     skins.remove("prueba")
     assert skins.get("prueba") is None and config.avatar(cfg)["name"] == "Kaesar"
+    # el creador: un skin a partir del busto, con tus colores, que pasa sus propias pruebas
+    import skin_maker
+    import sprite
+    assert skins.POSES == tuple(sprite.POSE_FILES)
+    fields = {"name": "Zeus Tonante", "author": "Santi", "personality": "Eres Zeus.", "male": True}
+    made, blob = skin_maker.make(fields, "kaesar", "", {"light": "#ffd27a", "dark": "#101830"})
+    assert made["id"] == "zeus-tonante" and made["colors"]["light"] == "#ffd27a" and made["version"] == "1.0"
+    skins.install_zip(blob)
+    assert skin_maker.make(dict(fields, id="zeus-tonante"), "skin:zeus-tonante")[0]["version"] == "1.0"
+    assert skin_maker.make(dict(fields, id="zeus-tonante", personality="Otra."), "kaesar", "",
+                           {"light": "#ffd27a", "dark": "#101830"})[0]["version"] == "1.1"
+    again, _files = skins.read_zip(skins.pack("zeus-tonante"))
+    assert again["name"] == "Zeus Tonante"
+    skins.remove("zeus-tonante")
 
 
 def t_voice():
@@ -301,6 +325,10 @@ def t_router():
     assert router.route("cierra firefox", cfg) is None, "cerrar ventanas solo con control total"
     assert router.route("¿qué opinas de Rust?", cfg) is None
     assert router.route("abre el último proyecto y despliégalo", cfg) is None
+    friends_cfg = dict(cfg, friends=dict(cfg["friends"], enabled=True, group="KSR-AAAA-BBBB-CCCC-DDDD-EEEE"))
+    act = router.route("Kaesar, mándale el skin de Cleopatra a Laura", friends_cfg)
+    assert act and act[0]["kind"] == "friend_skin" and act[0]["who"] == "Laura" and act[0]["text"] == "Cleopatra"
+    assert router.route("dile a Juan que mi skin mola", friends_cfg)[0]["kind"] == "friend_msg"
     cfg["fast_commands"] = False
     assert router.route("pausa la música", cfg) is None
     assert router.needs_pc("escribe hola en la terminal") and not router.needs_pc("cuéntame un chiste")

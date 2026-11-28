@@ -22,6 +22,12 @@ USAR
 - Para que maneje el PC: Ajustes > Permisos > Nivel de control: Total.
   En "Pedir permiso para comandos" eliges: solo los peligrosos, siempre o nunca.
 
+SKINS (otros personajes)
+- Ajustes > Workshop: descarga skins del catalogo (Socrates, Cleopatra,
+  Leonidas, Hipatia...), crea el tuyo con colores y personalidad, mandaselo
+  a tus amigos o publicalo para todos.
+- Manual: https://github.com/Kaworuhanayama/kaesar-companion/blob/main/workshop/MANUAL-SKINS.md
+
 ACTUALIZAR
 - Kaesar revisa solo si hay version nueva y te pregunta si la quieres.
 - Para revisar ya: escribele /actualizar.

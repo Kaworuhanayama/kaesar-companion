@@ -342,12 +342,85 @@ class Companion:
                 text = f"{data['name']} te saluda."
             if not (self.busy or self.confirm_cb):
                 self.say(text, 4, speak=False)
+        elif kind == "skin":
+            self._skin_offer(data)
         elif kind == "online":
             self._update_friend_names()
             if settings.get("announce", True) and not (self.busy or self.confirm_cb or self.chat_visible()):
                 self.say(f"{data['name']} se ha conectado.", 4, speak=False)
         elif kind == "error":
             self.say(data["text"], 6)
+
+    def _skin_offer(self, item):
+        """Un amigo te ofrece un skin: se pregunta siempre antes de instalarlo."""
+        if self.busy or self.improving or self.confirm_cb is not None:
+            self.later(6000, lambda: self._skin_offer(item))
+            return
+        sk = item["skin"]
+
+        def answered(value):
+            if value in ("install", "use"):
+                self._install_offered_skin(item, use=value == "use")
+                return True
+            return False
+        self.ask_confirm(f"{item['name']} te manda el skin «{sk['name']}» (de {sk['author']}). ¿Lo instalo?",
+                         "Un skin solo trae imágenes y una forma de ser; no puede ejecutar nada en tu PC.",
+                         [("No, gracias", "no", "no"), ("Instalar", "install", None), ("Instalar y usar", "use", "yes")],
+                         answered, timeout=300)
+
+    def _install_offered_skin(self, item, use):
+        import threading
+        import skins
+        self.ui_text(f"Descargando «{item['skin']['name']}»…")
+        repo = (self.cfg.get("updates") or {}).get("repo") or updater.DEFAULT_REPO
+
+        def work():
+            try:
+                meta = skins.install_zip(self.friends.fetch_skin(item, repo))
+                self.in_ui(self._skin_installed, meta, use)
+            except Exception as e:
+                self.in_ui(self.say, f"No pude instalar el skin: {e}", 8)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _skin_installed(self, meta, use):
+        if use:
+            self.cfg["avatar"] = "skin:" + meta["id"]
+            nyra_config.save(self.cfg)
+            self.apply_config()
+            self.say(f"Listo, ahora soy {meta['name']}.", 5)
+        else:
+            self.say(f"Instalé «{meta['name']}». Lo tienes en Ajustes → Workshop.", 6)
+        win = self.settings_win
+        if win is not None and hasattr(win, "skins_changed"):
+            win.skins_changed()
+
+    def share_skin(self, skin_id, to="*", done=None):
+        """Ofrece un skin instalado a tu grupo (o a un amigo). done(ok, texto) se llama en la interfaz."""
+        import threading
+        import skins
+        done = done or (lambda ok, text: self.say(text, 6))
+        if not self.friends.ready() or not self.friends.fernet:
+            done(False, "Primero únete a un grupo en Ajustes → Amigos.")
+            return
+        meta = skins.get(skin_id)
+        if not meta:
+            done(False, "Ese skin no está instalado.")
+            return
+        repo = (self.cfg.get("updates") or {}).get("repo") or updater.DEFAULT_REPO
+        who = self.friends.name_of(to)
+
+        def work():
+            try:
+                published = any(e["id"] == meta["id"] and e["version"] == meta["version"]
+                                for e in skins.catalog(repo, timeout=8))
+            except Exception:
+                published = False
+            try:
+                ok, msg = self.friends.send_skin(to, meta, None if published else skins.pack(skin_id))
+            except skins.SkinError as e:
+                ok, msg = False, str(e)
+            self.in_ui(done, ok, msg or f"Le ofrecí «{meta['name']}» a {who}. Le preguntará antes de instalarlo.")
+        threading.Thread(target=work, daemon=True).start()
 
     def _friend_action(self, act):
         """Ordenes del router para el grupo. Devuelve (ok, texto para mostrar)."""
@@ -369,6 +442,20 @@ class Companion:
         if to is None:
             known = ", ".join(p["name"] for p in f.known()) or "nadie todavía"
             return False, f"No conozco a «{act.get('who')}» en tu grupo. Conozco a: {known}."
+        if kind == "friend_skin":
+            import skins
+            wanted = _norm(act.get("text") or "").strip()
+            skin = None
+            if wanted:
+                skin = next((s for s in skins.installed()
+                             if wanted in (s["id"], _norm(s["name"]), _norm(s["name"]).replace(" ", "-"))), None)
+            elif (self.cfg.get("avatar") or "").startswith("skin:"):
+                skin = skins.get(self.cfg["avatar"][5:])
+            if not skin:
+                return False, ("Ahora mismo no llevas ningún skin del Workshop. Dime cuál: «mándale el skin "
+                               "Marco Aurelio a Juan», o usa Ajustes → Workshop → Enviar.")
+            self.share_skin(skin["id"], to)
+            return True, f"Enviándole «{skin['name']}» a {f.name_of(to)}…"
         if kind == "friend_msg":
             f.send_text(to, act["text"])
             return True, f"Enviado a {f.name_of(to)}."

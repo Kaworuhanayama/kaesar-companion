@@ -1,0 +1,49 @@
+# Workshop de Kaesar: revisa y publica los skins que la gente envía con el formulario
+# «Publicar un skin». El bot (tools/workshop_bot.py) solo LEE el .zip: nunca ejecuta
+# nada de lo que trae. Un skin solo se publica cuando un mantenedor le pone la
+# etiqueta «aprobado».
+name: Workshop
+
+on:
+  issues:
+    types: [opened, edited, labeled]
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: workshop
+  cancel-in-progress: false
+
+jobs:
+  revisar:
+    if: >-
+      (github.event.action == 'opened' || github.event.action == 'edited') &&
+      (startsWith(github.event.issue.title, '[Skin]') || contains(github.event.issue.labels.*.name, 'skin')) &&
+      !contains(github.event.issue.labels.*.name, 'publicado')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet pillow
+      - run: python tools/workshop_bot.py revisar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publicar:
+    if: github.event.action == 'labeled' && github.event.label.name == 'aprobado'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet pillow
+      - run: python tools/workshop_bot.py publicar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

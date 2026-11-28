@@ -1,0 +1,41 @@
+name: Publicar un skin
+description: Envía tu skin (aspecto + personalidad) para que aparezca en el Workshop de Kaesar.
+title: "[Skin] "
+labels: ["skin"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ¡Gracias por crear un skin! Antes de enviarlo, revisa el **[manual para crear skins](https://github.com/Kaworuhanayama/kaesar-companion/blob/main/workshop/MANUAL-SKINS.md)**.
+
+        Un bot comprueba tu .zip en un par de minutos y te contesta aquí con una hoja de todas tus poses. Después lo revisa una persona del proyecto y, si lo aprueba, se publica solo.
+  - type: input
+    id: nombre
+    attributes:
+      label: Nombre del skin
+      placeholder: Marco Aurelio
+    validations:
+      required: true
+  - type: textarea
+    id: archivo
+    attributes:
+      label: Archivo del skin (.zip)
+      description: Arrastra aquí tu archivo .zip (el que crea Kaesar en Ajustes → Workshop → Crea tu skin → Publicar).
+      placeholder: Arrastra el .zip a este recuadro
+    validations:
+      required: true
+  - type: textarea
+    id: notas
+    attributes:
+      label: Algo más que quieras contar (opcional)
+  - type: checkboxes
+    id: reglas
+    attributes:
+      label: Reglas del Workshop
+      options:
+        - label: El dibujo es mío (o tengo permiso de su autor) y acepto que se comparta gratis en el Workshop.
+          required: true
+        - label: No es un personaje con derechos de otros (anime, videojuegos, películas, series, marcas…).
+          required: true
+        - label: No tiene contenido sexual, violento, ofensivo ni datos personales de nadie.
+          required: true

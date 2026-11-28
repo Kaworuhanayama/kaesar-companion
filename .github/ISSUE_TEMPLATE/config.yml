@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Manual para crear skins
+    url: https://github.com/Kaworuhanayama/kaesar-companion/blob/main/workshop/MANUAL-SKINS.md
+    about: Cómo se hace el .zip de un skin, paso a paso.

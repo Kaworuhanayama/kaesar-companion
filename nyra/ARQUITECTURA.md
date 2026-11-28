@@ -37,9 +37,12 @@ cuando se mejora a sí misma).
 | `voice_worker.py` | Proceso aparte: micrófono, detección de voz, Whisper y Piper. En Windows graba con sounddevice y suena con winsound. |
 | `improve.py` | Auto-mejora: copia candidata, pruebas, aplicar y volver atrás. |
 | `config.py` | Valores por defecto, rutas de cada sistema, avatares (`AVATARS`, `who`, `is_male`), migración, guardado de `config.json` y ayudas para procesos (`hidden`, `child_env`, `console_python`). |
-| `friends.py` | Amigos: grupo con código, cifrado Fernet de extremo a extremo, relevo ntfy, presencia, mensajes y gestos (lista cerrada `EMOTES`). El texto de un amigo nunca va a la IA. |
+| `friends.py` | Amigos: grupo con código, cifrado Fernet de extremo a extremo, relevo ntfy, presencia, mensajes, gestos (lista cerrada `EMOTES`) y ofertas de skins (`send_skin` / `fetch_skin`: adjunto cifrado o referencia al catálogo; siempre se pregunta antes de instalar). El texto de un amigo nunca va a la IA. |
 | `updater.py` | Actualizaciones: comprueba la última release de GitHub, descarga, prueba con `improve.validate`, aplica guardando `previous` y deja `update-pending` para que el lanzador revierta si no arranca. |
-| `skins.py` | Workshop: formato e instalación segura de skins (.zip con skin.json + PNG), catálogo `workshop/index.json` del repositorio y creación de skins. |
+| `skins.py` | Workshop: formato y validación de skins (.zip con skin.json + PNG; sin dependencias gráficas, también lo usa el bot), instalación, `pack`, catálogo `workshop/index.json` del repositorio. |
+| `skin_maker.py` | Creador de skins de Ajustes (GTK y Qt): bases (busto, Nyra, skin instalado, tus dibujos), colores, vista previa animada (`Preview`), `make` (zip ya validado), versión que sube sola si cambia algo, enlace al formulario de publicación. |
+| `../tools/workshop_bot.py` | Bot del Workshop en GitHub Actions (`.github/workflows/workshop.yml`): revisa los skins enviados con el formulario de incidencias, deja una hoja de poses en la rama `workshop-revision` y, con la etiqueta «aprobado», los publica en `main`. Solo lee datos. Formato completo para creadores: `workshop/MANUAL-SKINS.md`. |
+| `../tools/render_bust.py` | Escultor de bustos por SDF y trazado de rayos (`--estilo kaesar|socrates|cleopatra|leonidas|hipatia`). `tools/crear_skins_ejemplo.py` genera con él los skins oficiales. |
 | `selftest.py` | Pruebas sin pantalla, en Linux y en Windows. Deben pasar siempre. |
 | `../windows/` | Instalador de Windows (`instalar.ps1`, lo abre `Instalar.bat`), desinstalador y lanzador `kaesar.pyw` (vuelve a la versión anterior si una mejora no arranca). |
 | `wlproto/` | Código generado del protocolo de ratón virtual. No editar. |

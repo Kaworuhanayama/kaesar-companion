@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-VERSION = "3.4"
+VERSION = "3.5"
 
 IS_WINDOWS = os.name == "nt"
 _HOME = os.path.expanduser("~")
@@ -89,6 +89,7 @@ DEFAULTS = {
         "enabled": False,
         "group": "",              # codigo del grupo (KSR-XXXX-...)
         "server": "https://ntfy.sh",
+        "skins": True,            # aceptar ofertas de skins (siempre se pregunta antes de instalar)
         "id": "",                 # identificador de este PC dentro del grupo (se crea solo)
         "speak": True,            # leer en voz alta los mensajes que llegan
         "emotes": True,           # aceptar bailes y saludos de los amigos

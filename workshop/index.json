@@ -18,6 +18,42 @@
    "description": "Nyra en versión glaciar: pelo blanco y azul, neón cian. Ejemplo de skin a color.",
    "zip": "workshop/skins/nyra-hielo.zip",
    "preview": "workshop/skins/nyra-hielo.png"
+  },
+  {
+   "id": "socrates",
+   "name": "Sócrates",
+   "author": "Kaesar",
+   "version": "1.0",
+   "description": "El filósofo de las preguntas, calvo y barbudo en mármol. Te ayuda… y luego te pregunta por qué.",
+   "zip": "workshop/skins/socrates.zip",
+   "preview": "workshop/skins/socrates.png"
+  },
+  {
+   "id": "cleopatra",
+   "name": "Cleopatra",
+   "author": "Kaesar",
+   "version": "1.0",
+   "description": "La última reina de Egipto en oro y lapislázuli, con peluca y diadema. Elegante y estratega.",
+   "zip": "workshop/skins/cleopatra.zip",
+   "preview": "workshop/skins/cleopatra.png"
+  },
+  {
+   "id": "leonidas",
+   "name": "Leónidas",
+   "author": "Kaesar",
+   "version": "1.0",
+   "description": "El rey de Esparta en bronce con casco corintio. Respuestas cortas y cero excusas.",
+   "zip": "workshop/skins/leonidas.zip",
+   "preview": "workshop/skins/leonidas.png"
+  },
+  {
+   "id": "hipatia",
+   "name": "Hipatia",
+   "author": "Kaesar",
+   "version": "1.0",
+   "description": "Matemática y astrónoma de Alejandría en mármol azul. Lo explica todo con paciencia y estrellas.",
+   "zip": "workshop/skins/hipatia.zip",
+   "preview": "workshop/skins/hipatia.png"
   }
  ]
 }

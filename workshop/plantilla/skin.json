@@ -1,0 +1,15 @@
+{
+ "format": 1,
+ "id": "mi-personaje-de-tunombre",
+ "name": "Mi personaje",
+ "author": "Tu nombre",
+ "version": "1.0",
+ "description": "Una frase que lo describa.",
+ "style": "dither",
+ "colors": {"light": "#eadccd", "dark": "#1b1416", "accent": "#ff2e87"},
+ "character": {
+  "male": true,
+  "voice": "es_MX-ald-medium",
+  "personality": "Eres … Hablas … Te encanta … Cuando algo sale mal, …"
+ }
+}

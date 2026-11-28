@@ -30,10 +30,10 @@ import urllib.request
 import zipfile
 
 import config as nyra_config
-import sprite
 
 SKINS_DIR = os.path.join(nyra_config.DATA_DIR, "skins")
-POSES = tuple(sprite.POSE_FILES)
+# Las mismas que sprite.POSE_FILES (aqui sin importar la parte grafica, para validar en cualquier sitio)
+POSES = ("idle", "blink", "happy", "talk", "wave", "walk1", "walk2", "dance1", "dance2")
 MAX_ZIP = 15 * 1024 * 1024
 MAX_PNG = 3 * 1024 * 1024
 MAX_SIDE = 1024
@@ -257,6 +257,26 @@ def export(folder, meta, out_path):
     with open(out_path, "rb") as f:
         read_zip(f.read())                               # el .zip creado debe pasar sus propias pruebas
     return out_path
+
+
+def pack(skin_id):
+    """Los bytes del .zip de un skin instalado (para enviarlo o publicarlo)."""
+    s = get(skin_id)
+    if not s:
+        raise SkinError("Ese skin no está instalado.")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        meta = {k: v for k, v in s.items() if k != "folder"}
+        z.writestr("skin.json", json.dumps(meta, ensure_ascii=False, indent=1))
+        for pose in POSES:
+            path = os.path.join(s["folder"], "poses", pose + ".png")
+            if os.path.isfile(path):
+                z.write(path, f"poses/{pose}.png")
+        if os.path.isfile(os.path.join(s["folder"], "preview.png")):
+            z.write(os.path.join(s["folder"], "preview.png"), "preview.png")
+    blob = buf.getvalue()
+    read_zip(blob)
+    return blob
 
 
 def downloads_dir():

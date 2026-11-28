@@ -150,6 +150,9 @@ class SettingsWindow(QWidget):
         self._save_now()
         self.preview_timer.stop()
         self.friends_timer.stop()
+        if hasattr(self, "cr_timer"):
+            self.cr_timer.stop()
+            self._cr_preview.close()
         self.app.settings_closed()
         super().closeEvent(ev)
 
@@ -799,7 +802,8 @@ class SettingsWindow(QWidget):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.addWidget(self.ws_note)
         bl.addWidget(self.ws_installed)
-        installed = self._card(self._row("Instalados", "Kaesar y Nyra vienen de serie (en Personaje).", from_file,
+        installed = self._card(self._row("Instalados", "Kaesar y Nyra vienen de serie (en Personaje). «Enviar» se lo "
+                                         "ofrece a tu grupo de Amigos.", from_file,
                                          below=box))
         load = QPushButton("Ver catálogo", objectName="accent")
         load.clicked.connect(self._ws_load_catalog)
@@ -838,18 +842,31 @@ class SettingsWindow(QWidget):
             use = QPushButton("En uso" if in_use else "Usar")
             use.setEnabled(not in_use)
             use.clicked.connect(lambda _c=False, i=sk["id"]: self._ws_use(i))
+            edit = QPushButton("Editar")
+            edit.setToolTip("Abrirlo en «Crea tu skin» para cambiarlo")
+            edit.clicked.connect(lambda _c=False, i=sk["id"]: self._cr_load(i))
+            send = QPushButton("Enviar")
+            send.setToolTip("Ofrecérselo a tu grupo de Amigos")
+            send.setEnabled(self.app.friends.ready())
+            send.clicked.connect(lambda _c=False, i=sk["id"], b=send: self._ws_send(i, b))
             delete = QPushButton("Borrar")
             delete.clicked.connect(lambda _c=False, i=sk["id"]: self._ws_remove(i))
             buttons = QWidget()
             hl = QHBoxLayout(buttons)
             hl.setContentsMargins(0, 0, 0, 0)
-            hl.addWidget(use)
-            hl.addWidget(delete)
+            for b in (use, edit, send, delete):
+                hl.addWidget(b)
             sub = f"de {sk['author']} · v{sk['version']}" + (f" · {sk['description']}" if sk["description"] else "")
             if sk["character"]["personality"]:
                 sub += "\nPersonalidad: " + sk["character"]["personality"][:180] + (
                     "…" if len(sk["character"]["personality"]) > 180 else "")
             lay.addWidget(self._row(sk["name"], sub, buttons))
+
+    def _ws_send(self, skin_id, button):
+        button.setEnabled(False)
+        self.ws_note.setText("Enviando a tu grupo…")
+        self.app.share_skin(skin_id, "*", done=lambda ok, text: (
+            self.ws_note.setText(("✔ " if ok else "⚠ ") + text), button.setEnabled(True)))
 
     def _ws_use(self, skin_id):
         self._set_avatar("skin:" + skin_id)
@@ -937,67 +954,288 @@ class SettingsWindow(QWidget):
                                     self.ws_note.setText(msg)))
         threading.Thread(target=work, daemon=True).start()
 
+    # ------------------------------------------------------------ creador de skins
     def _ws_creator(self):
-        state = {"folder": "", "style": "dither", "male": True}
-        name = QLineEdit()
-        name.setPlaceholderText("Nombre del personaje")
-        author = QLineEdit(self.cfg.get("user_name") or "")
-        author.setPlaceholderText("Tu nombre")
-        desc = QLineEdit()
-        desc.setPlaceholderText("Una frase que lo describa")
-        for w in (name, author, desc):
+        """Crea tu skin: parte de un busto, de Nyra o de tus dibujos; elige colores, personalidad y voz."""
+        import skin_maker
+        self._sm = skin_maker
+        self._cr = {"base": "kaesar", "folder": "", "colors": skin_maker.default_colors("kaesar"),
+                    "id": "", "version": "", "frame": 0}
+        self._cr_preview = skin_maker.Preview()
+        self.cr_view = QLabel(alignment=Qt.AlignCenter)
+        self.cr_view.setFixedSize(168, 224)
+        self.cr_view.setStyleSheet("background-color: #17141b; border: 1px solid #2a2436; border-radius: 10px;")
+        self.cr_base = QComboBox()
+        self.cr_base.setFixedWidth(300)
+        self.cr_base.currentIndexChanged.connect(self._cr_base_changed)
+        self.cr_colors = QWidget()
+        QHBoxLayout(self.cr_colors).setContentsMargins(0, 0, 0, 0)
+        self.cr_folder_label = self._note("Ninguna carpeta elegida.")
+        pick = QPushButton("Elegir carpeta…")
+        pick.clicked.connect(self._cr_choose_folder)
+        self.cr_folder_row = QWidget()
+        fl = QVBoxLayout(self.cr_folder_row)
+        fl.setContentsMargins(0, 0, 0, 0)
+        fl.addWidget(pick, 0, Qt.AlignLeft)
+        fl.addWidget(self.cr_folder_label)
+        self.cr_status = self._note("")
+        side = QWidget()
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(0, 0, 0, 0)
+        for title, widget in (("Partir de", self.cr_base), ("Colores", self.cr_colors), (None, self.cr_folder_row),
+                              (None, self.cr_status)):
+            if title:
+                sl.addWidget(QLabel(title, objectName="title"))
+            if widget is self.cr_status:
+                sl.addWidget(widget)
+            else:
+                sl.addWidget(widget, 0, Qt.AlignLeft)
+        sl.addStretch(1)
+        top = QWidget()
+        tl = QHBoxLayout(top)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(16)
+        tl.addWidget(self.cr_view, 0, Qt.AlignTop)
+        tl.addWidget(side, 1)
+
+        self.cr_name = QLineEdit()
+        self.cr_name.setPlaceholderText("Nombre del personaje")
+        self.cr_author = QLineEdit(self.cfg.get("user_name") or "")
+        self.cr_author.setPlaceholderText("Tu nombre")
+        self.cr_desc = QLineEdit()
+        self.cr_desc.setPlaceholderText("Una frase que lo describa")
+        for w in (self.cr_name, self.cr_author, self.cr_desc):
             w.setFixedWidth(280)
-        persona = QPlainTextEdit()
-        persona.setFixedHeight(70)
-        style = self._combo([("Puntos (dibujos en gris, como Kaesar)", "dither"), ("Imagen a color, tal cual", "image")],
-                            lambda: "dither", lambda v: state.__setitem__("style", v))
-        male = QCheckBox()
-        male.setChecked(True)
-        male.toggled.connect(lambda v: state.__setitem__("male", bool(v)))
-        folder_label = QLabel("Ninguna carpeta elegida.", objectName="mono", wordWrap=True)
-        pick = QPushButton("Elegir carpeta")
+        self.cr_voices = nyra_voice.voice_choices()
+        self.cr_voice = QComboBox()
+        self.cr_voice.setFixedWidth(280)
+        for label, _v in self.cr_voices:
+            self.cr_voice.addItem(label)
+        self.cr_male = QCheckBox()
+        self.cr_male.setChecked(True)
+        self.cr_persona = QPlainTextEdit()
+        self.cr_persona.setFixedHeight(96)
+        count = QLabel(f"0 / {skins.MAX_PERSONALITY}", objectName="dim")
 
-        def choose():
-            path = QFileDialog.getExistingDirectory(self, "Carpeta con las poses")
-            if path:
-                state["folder"] = path
-                found = [p for p in skins.POSES if os.path.isfile(os.path.join(path, p + ".png"))]
-                folder_label.setText(path + "\nPoses: " + (", ".join(found) or "ninguna (falta idle.png)"))
-        pick.clicked.connect(choose)
-        result = self._note("")
-        export = QPushButton("Crear el .zip", objectName="accent")
+        def counted():
+            n = len(self.cr_persona.toPlainText())
+            count.setText(f"{n} / {skins.MAX_PERSONALITY}" + ("  (se recortará)" if n > skins.MAX_PERSONALITY else ""))
+        self.cr_persona.textChanged.connect(counted)
 
-        def do_export():
-            import re
-            import unicodedata
-            title = name.text().strip()
-            plain = "".join(c for c in unicodedata.normalize("NFKD", title.lower()) if not unicodedata.combining(c))
-            meta = {"id": re.sub(r"[^a-z0-9]+", "-", plain)[:40].strip("-") or "mi-skin", "name": title,
-                    "author": author.text().strip(), "version": "1.0", "description": desc.text().strip(),
-                    "style": state["style"], "colors": dict(nyra_config.DEFAULT_STATUE_COLORS),
-                    "character": {"male": state["male"], "personality": persona.toPlainText()}}
-            if not state["folder"]:
-                result.setText("Elige primero la carpeta con las poses.")
-                return
-            out = os.path.join(skins.downloads_dir(), f"skin-{meta['id']}.zip")
-            try:
-                skins.export(state["folder"], meta, out)
-                result.setText(f"✔ Creado: {out}\nPruébalo con «Instalar desde un .zip…» y pásalo a tus amigos. "
-                               "Para publicarlo en el workshop, súbelo a la carpeta workshop del repositorio.")
-            except (skins.SkinError, OSError) as e:
-                result.setText(f"⚠ {e}")
-        export.clicked.connect(do_export)
+        save = QPushButton("Guardar y usar", objectName="accent")
+        save.clicked.connect(lambda: self._cr_save(use=True))
+        send = QPushButton("Enviar a mis amigos")
+        send.clicked.connect(self._cr_send)
+        publish = QPushButton("Publicar en el Workshop")
+        publish.clicked.connect(self._cr_publish)
+        new = QPushButton("Empezar de cero")
+        new.clicked.connect(lambda: self._cr_load(None))
+        actions = QWidget()
+        al = QHBoxLayout(actions)
+        al.setContentsMargins(0, 0, 0, 0)
+        for b in (save, send, publish, new):
+            al.addWidget(b)
+        al.addStretch(1)
+        self.cr_result = self._note("")
+        repo = (self.cfg.get("updates") or {}).get("repo", "")
+        guide = QLabel(f'¿Vas a dibujar tus propias poses? Lee el <a style="color:#ff6fb1" href="https://github.com/'
+                       f'{repo}/blob/main/workshop/MANUAL-SKINS.md">manual para crear skins</a>: tamaños, nombres de '
+                       'las poses y cómo publicarlo.', objectName="dim", wordWrap=True)
+        guide.setOpenExternalLinks(True)
+        bottom = QWidget()
+        bl = QVBoxLayout(bottom)
+        bl.setContentsMargins(0, 0, 0, 0)
+        for w in (actions, self.cr_result, guide):
+            bl.addWidget(w)
+
+        self._cr_refresh_bases()
+        self._cr_rebuild_colors()
+        self._cr_refresh()
+        self.cr_timer = QTimer(self, interval=850)
+        self.cr_timer.timeout.connect(self._cr_tick)
+        self.cr_timer.start()
         return self._card(
-            self._row("Nombre", None, name),
-            self._row("Autor", None, author),
-            self._row("Descripción", None, desc),
-            self._row("Personalidad", "Cómo es y cómo habla (máximo 1500 letras).", None, below=persona),
-            self._row("Estilo de dibujo", "Las poses son PNG transparentes mirando a la derecha: idle.png "
-                      "(obligatoria) y, si quieres, blink, happy, talk, wave, walk1, walk2, dance1, dance2.", style),
-            self._row("Personaje masculino", "Elige la voz por defecto.", male),
-            self._row("Carpeta con las poses", None, pick, below=folder_label),
-            self._row(None, None, export, below=result),
+            self._row(None, None, None, below=top),
+            self._row("Nombre", None, self.cr_name),
+            self._row("Autor", "Sale en el Workshop junto al skin.", self.cr_author),
+            self._row("Descripción", None, self.cr_desc),
+            self._row("Voz", None, self.cr_voice),
+            self._row("Personaje masculino", "Para hablar de él o de ella como toca.", self.cr_male),
+            self._row("Personalidad", "Quién es, cómo habla, qué le gusta. Es su forma de ser, no órdenes: nunca "
+                      "le da permisos.", count, below=self.cr_persona),
+            self._row(None, None, None, below=bottom),
         )
+
+    def _cr_tick(self):
+        if not self.cr_view.isVisible():
+            return
+        self._cr["frame"] += 1
+        self._cr_paint()
+
+    def _cr_paint(self):
+        from win_main import render_qimage
+        pose = self._sm.ANIMATION[self._cr["frame"] % len(self._sm.ANIMATION)]
+        img = render_qimage(lambda ctx: self._cr_preview.draw(ctx, 166, 222, pose, background="#17141b"),
+                            166, 222, self.devicePixelRatioF())
+        self.cr_view.setPixmap(QPixmap.fromImage(img))
+
+    def _cr_refresh(self):
+        self._cr_preview.update(self._cr["base"], self._cr["folder"], self._cr["colors"],
+                                restore=self.cfg.get("colors"))
+        self.cr_status.setText(("⚠ " + self._cr_preview.error) if self._cr_preview.error else "")
+        self.cr_folder_row.setVisible(self._sm.needs_folder(self._cr["base"]))
+        self._cr_paint()
+
+    def _cr_refresh_bases(self):
+        self._cr_bases = self._sm.bases()
+        values = [v for _l, v in self._cr_bases]
+        if self._cr["base"] not in values:
+            self._cr["base"] = values[0]
+        self._loading = True
+        self.cr_base.clear()
+        for label, _v in self._cr_bases:
+            self.cr_base.addItem(label)
+        self.cr_base.setCurrentIndex(values.index(self._cr["base"]))
+        self._loading = False
+
+    def _cr_base_changed(self, index):
+        if self._loading or not (0 <= index < len(self._cr_bases)):
+            return
+        self._cr["base"] = self._cr_bases[index][1]
+        self._cr["colors"] = self._sm.default_colors(self._cr["base"])
+        self._cr_rebuild_colors()
+        self._cr_refresh()
+
+    def _cr_rebuild_colors(self):
+        self._clear(self.cr_colors)
+        lay = self.cr_colors.layout()
+        keys = self._sm.color_keys(self._cr["base"])
+        if not keys:
+            lay.addWidget(self._note("Este dibujo ya trae sus colores."))
+            return
+        for key, tip in keys:
+            box = QWidget()
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(0, 0, 0, 0)
+            bl.setSpacing(2)
+            btn = QPushButton()
+            btn.setFixedSize(44, 30)
+            btn.setToolTip(tip)
+            btn.setStyleSheet(f"background-color: {self._cr['colors'].get(key) or '#ffffff'}; "
+                              "border: 2px solid #3a3349; border-radius: 6px;")
+            btn.clicked.connect(lambda _c=False, k=key, t=tip: self._cr_pick_color(k, t))
+            bl.addWidget(btn)
+            bl.addWidget(QLabel(tip, objectName="dim", alignment=Qt.AlignCenter))
+            lay.addWidget(box)
+        reset = QPushButton("↺")
+        reset.setToolTip("Colores originales")
+        reset.clicked.connect(lambda: (self._cr.__setitem__("colors", self._sm.default_colors(self._cr["base"])),
+                                       self._cr_rebuild_colors(), self._cr_refresh()))
+        lay.addWidget(reset, 0, Qt.AlignTop)
+
+    def _cr_pick_color(self, key, title):
+        color = QColorDialog.getColor(QColor(self._cr["colors"].get(key) or "#ffffff"), self, title)
+        if color.isValid():
+            self._cr["colors"][key] = color.name()
+            self._cr_rebuild_colors()
+            self._cr_refresh()
+
+    def _cr_choose_folder(self):
+        path = QFileDialog.getExistingDirectory(self, "Carpeta con tus poses (idle.png, talk.png…)")
+        if path:
+            self._cr["folder"] = path
+            found = [p for p in skins.POSES if os.path.isfile(os.path.join(path, p + ".png"))]
+            self.cr_folder_label.setText(path + "\nPoses: " + (", ".join(found) or "ninguna (falta idle.png)"))
+            self._cr_refresh()
+
+    def _cr_fields(self):
+        i = self.cr_voice.currentIndex()
+        return {"id": self._cr["id"], "version": self._cr["version"], "name": self.cr_name.text().strip(),
+                "author": self.cr_author.text().strip(), "description": self.cr_desc.text().strip(),
+                "personality": self.cr_persona.toPlainText().strip(),
+                "voice": self.cr_voices[i][1] if 0 <= i < len(self.cr_voices) else "",
+                "male": self.cr_male.isChecked()}
+
+    def _cr_make(self):
+        """Crea e instala el skin. Devuelve su meta, o None (y explica el problema)."""
+        try:
+            meta, blob = self._sm.make(self._cr_fields(), self._cr["base"], self._cr["folder"], self._cr["colors"],
+                                       restore=self.cfg.get("colors"))
+            skins.install_zip(blob)
+            path = self._sm.save_zip(meta, blob)
+        except (skins.SkinError, OSError) as e:
+            self.cr_result.setText(f"⚠ {e}")
+            return None
+        self._cr["id"], self._cr["version"] = meta["id"], meta["version"]      # guardar otra vez lo actualiza
+        self._cr_refresh_bases()
+        self._refresh_avatar_choices()
+        self._ws_refresh_installed()
+        meta["path"] = path
+        return meta
+
+    def _cr_save(self, use=True):
+        meta = self._cr_make()
+        if not meta:
+            return
+        if use:
+            self._set_avatar("skin:" + meta["id"])
+            self._refresh_avatar_choices()
+            self.changed()
+            self._ws_refresh_installed()
+        self.cr_result.setText(f"✔ «{meta['name']}» v{meta['version']} guardado" + (" y puesto" if use else "") +
+                               f". Copia del .zip: {meta['path']}")
+
+    def _cr_send(self):
+        if not self.app.friends.ready():
+            self.cr_result.setText("⚠ Para enviarlo, primero únete a un grupo en Ajustes → Amigos.")
+            return
+        meta = self._cr_make()
+        if meta:
+            self.cr_result.setText(f"Enviando «{meta['name']}» a tu grupo…")
+            self.app.share_skin(meta["id"], "*", done=lambda ok, text: self.cr_result.setText(
+                ("✔ " if ok else "⚠ ") + text))
+
+    def _cr_publish(self):
+        meta = self._cr_make()
+        if not meta:
+            return
+        import apps
+        repo = (self.cfg.get("updates") or {}).get("repo", "")
+        apps.open_link(self._sm.publish_url(repo, meta))
+        self.app.open_path(os.path.dirname(meta["path"]))
+        self.cr_result.setText(
+            f"Se abrió el formulario del Workshop en GitHub (necesitas una cuenta gratis) y la carpeta donde está "
+            f"«{os.path.basename(meta['path'])}». Arrastra ese archivo al recuadro «Archivo del skin», marca las "
+            "reglas y pulsa «Submit new issue». Un bot lo revisa en minutos y, cuando se apruebe, saldrá en el "
+            "catálogo para todos.")
+
+    def _cr_load(self, skin_id):
+        """Carga un skin instalado en el creador (o lo deja en blanco con None)."""
+        f = self._sm.fields_of(skin_id) if skin_id else None
+        f = f or {"id": "", "version": "", "name": "", "author": self.cfg.get("user_name") or "", "description": "",
+                  "personality": "", "voice": "", "male": True, "base": "kaesar", "colors": {}}
+        self._cr.update(id=f["id"], version=f["version"], base=f["base"], folder="")
+        self._cr["colors"] = f["colors"] or self._sm.default_colors(f["base"])
+        self.cr_name.setText(f["name"])
+        self.cr_author.setText(f["author"])
+        self.cr_desc.setText(f["description"])
+        self.cr_persona.setPlainText(f["personality"])
+        self.cr_male.setChecked(f["male"])
+        voices = [v for _l, v in self.cr_voices]
+        self.cr_voice.setCurrentIndex(voices.index(f["voice"]) if f["voice"] in voices else 0)
+        self._cr_refresh_bases()
+        self._cr_rebuild_colors()
+        self._cr_refresh()
+        self.cr_result.setText(f"Editando «{f['name']}». Cambia lo que quieras y pulsa «Guardar y usar»."
+                               if skin_id else "")
+        self.cr_name.setFocus()
+
+    def skins_changed(self):
+        """Lo llama el personaje cuando instala un skin que te ha mandado un amigo."""
+        self._refresh_avatar_choices()
+        self._ws_refresh_installed()
+        if hasattr(self, "cr_base"):
+            self._cr_refresh_bases()
 
     # ------------------------------------------------------------ Sistema
     def _page_system(self):

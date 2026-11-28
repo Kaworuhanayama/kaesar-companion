@@ -224,6 +224,9 @@ FRIEND_PATTERNS = [
                               + r"\s*[:,]\s*(?P<msg>.+)$", re.I | re.S)),
     ("friend_dance", re.compile(r"^(?:baila|bailemos|bailen)\s+con\s+" + _WHO + r"[.!]*$", re.I)),
     ("friend_wave", re.compile(r"^(?:saluda|sal[uú]dale|sal[uú]dame)\s+a\s+" + _WHO + r"[.!]*$", re.I)),
+    ("friend_skin", re.compile(r"^(?:m[aá]nda(?:le)?|env[ií]a(?:le)?|p[aá]sa(?:le)?|comparte|ens[eé][ñn]a(?:le)?)\s+"
+                               r"(?:mi|tu|este|el|su)\s+(?:skin|aspecto|personaje|disfraz)"
+                               r"(?:\s+(?:de\s+)?(?P<msg>[\wÁÉÍÓÚÑáéíóúñ -]{2,30}?))?\s+(?:a|con)\s+" + _WHO + r"[.!]*$", re.I)),
     ("friend_list", re.compile(r"^(?:(?:qui[eé]n(?:es)?\s+(?:est[aá]n?|hay)\s+(?:conectad[oa]s?|en\s+l[ií]nea))"
                                r"|(?:mis\s+amigos)|(?:qui[eé]n(?:es)?\s+de\s+mis\s+amigos.*))[?¿!.]*$", re.I)),
     ("friend_inbox", re.compile(r"^(?:l[eé]e(?:me)?|mu[eé]strame|ens[eé][ñn]ame|tengo)\s+(?:mis\s+|los\s+)?"

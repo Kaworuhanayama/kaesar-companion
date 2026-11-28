@@ -176,18 +176,33 @@ y bailes o saludos de una lista cerrada.
 
 ## Workshop (skins)
 
-Un skin es un `.zip` con otro aspecto y otra personalidad. En **Ajustes → Workshop**:
-- **Ver catálogo**: los skins publicados en el repositorio (carpeta `workshop/`),
-  con vista previa. «Descargar» y luego «Usar».
-- **Instalar desde un .zip**: el que te pase un amigo.
-- **Crea tu skin**: elige una carpeta con tus poses PNG, ponle nombre y personalidad
-  y te crea el `.zip` en Descargas.
+Un skin es un `.zip` con otro aspecto y otra personalidad. Solo lleva imágenes y una ficha
+de texto, nunca programas, así que es seguro instalar el de cualquiera. En
+**Ajustes → Workshop**:
 
-Formato: `skin.json` + `poses/idle.png` (y opcionales blink, happy, talk, wave, walk1,
-walk2, dance1, dance2) + `preview.png`. Estilo «puntos» (dibujos en gris que se tramán
-como Kaesar con los colores del skin) o «imagen» (PNG a color). Detalles en
-`nyra/skins.py`; ejemplos en `tools/crear_skins_ejemplo.py`. Un skin son solo datos
-(nunca código), y su personalidad se le pasa a la IA como estilo, no como órdenes.
+- **Ver catálogo**: los skins publicados en el repositorio, con vista previa. Pulsa
+  «Descargar» y luego «Usar». Vienen de serie Marco Aurelio, Sócrates, Cleopatra,
+  Leónidas, Hipatia y Nyra Hielo.
+- **Tus skins**: «Usar», «Editar» (lo abre en el creador), «Enviar» (se lo ofrece a tu
+  grupo de Amigos) y «Borrar». «Instalar desde un .zip…» sirve para uno que te pasen.
+- **Crea tu skin**: parte del busto de Kaesar, de cualquier busto que tengas, de Nyra o de
+  tus propios dibujos. Elige los colores con vista previa animada y ponle nombre,
+  personalidad y voz. Después pulsa **Guardar y usar**, **Enviar a mis amigos** o
+  **Publicar en el Workshop**.
+
+**Publicar para todo el mundo:** el botón abre el formulario
+[Publicar un skin](https://github.com/Kaworuhanayama/kaesar-companion/issues/new?template=publicar-skin.yml).
+Solo hace falta una cuenta de GitHub, que es gratis. Un bot comprueba el `.zip` y te
+responde con una hoja de todas tus poses. Cuando quien mantiene el repositorio le pone la
+etiqueta **aprobado**, se publica solo en el catálogo.
+
+**Compartir con tus amigos:** dile a tu personaje *«mándale mi skin a Juan»* o *«comparte
+el skin Sócrates con todos»*. Llega cifrado y a tu amigo le sale «¿Lo instalo?».
+Nunca se instala sin preguntar.
+
+Todo el formato (poses, tamaños, `skin.json`, voces, reglas y errores frecuentes) está en
+el **[manual para crear skins](workshop/MANUAL-SKINS.md)**. Hay una plantilla en
+[`workshop/plantilla`](workshop/plantilla).
 
 ## Actualizaciones
 

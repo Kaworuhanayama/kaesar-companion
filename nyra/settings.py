@@ -4,7 +4,6 @@ Todo cambio se aplica al instante sobre el personaje y se guarda solo.
 """
 
 import os
-import re
 import shutil
 import sys
 import threading
@@ -990,7 +989,8 @@ class SettingsWindow(Gtk.Window):
         from_file.connect("clicked", self._ws_pick_zip)
         self._ws_note = Gtk.Label(xalign=0, wrap=True)
         self._ws_note.add_css_class("dim")
-        installed = self._card(self._row("Instalados", "Kaesar y Nyra vienen de serie (en Personaje).", from_file,
+        installed = self._card(self._row("Instalados", "Kaesar y Nyra vienen de serie (en Personaje). «Enviar» se lo "
+                                         "ofrece a tu grupo de Amigos.", from_file,
                                          below=self._vbox(self._ws_note, self._ws_installed)))
         load = Gtk.Button(label="Ver catálogo")
         load.add_css_class("suggested-action")
@@ -1021,16 +1021,27 @@ class SettingsWindow(Gtk.Window):
             use = Gtk.Button(label="En uso" if current == "skin:" + sk["id"] else "Usar",
                              sensitive=current != "skin:" + sk["id"])
             use.connect("clicked", lambda *_a, i=sk["id"]: self._ws_use(i))
+            edit = Gtk.Button(label="Editar", tooltip_text="Abrirlo en «Crea tu skin» para cambiarlo")
+            edit.connect("clicked", lambda *_a, i=sk["id"]: self._cr_load(i))
+            send = Gtk.Button(label="Enviar", tooltip_text="Ofrecérselo a tu grupo de Amigos",
+                              sensitive=self.app.friends.ready())
+            send.connect("clicked", lambda b, i=sk["id"]: self._ws_send(i, b))
             delete = Gtk.Button(label="Borrar")
             delete.connect("clicked", lambda *_a, i=sk["id"]: self._ws_remove(i))
             box = Gtk.Box(spacing=6)
-            box.append(use)
-            box.append(delete)
+            for b in (use, edit, send, delete):
+                box.append(b)
             sub = f"de {sk['author']} · v{sk['version']}" + (f" · {sk['description']}" if sk["description"] else "")
             if sk["character"]["personality"]:
                 sub += "\nPersonalidad: " + sk["character"]["personality"][:180] + (
                     "…" if len(sk["character"]["personality"]) > 180 else "")
             self._ws_installed.append(self._row(sk["name"], sub, box))
+
+    def _ws_send(self, skin_id, button):
+        button.set_sensitive(False)
+        self._ws_note.set_text("Enviando a tu grupo…")
+        self.app.share_skin(skin_id, "*", done=lambda ok, text: (
+            self._ws_note.set_text(("✔ " if ok else "⚠ ") + text), button.set_sensitive(True)))
 
     def _ws_use(self, skin_id):
         self._set_avatar("skin:" + skin_id)
@@ -1149,74 +1160,288 @@ class SettingsWindow(Gtk.Window):
                                        self._ws_note.set_text(msg)) and False)
         threading.Thread(target=work, daemon=True).start()
 
+    # ------------------------------------------------------------ creador de skins
     def _ws_creator(self):
-        self._ws_new = {"folder": "", "style": "dither", "male": True}
-        name = Gtk.Entry(placeholder_text="Nombre del personaje", width_chars=24)
-        author = Gtk.Entry(text=self.cfg.get("user_name") or "", placeholder_text="Tu nombre", width_chars=24)
-        desc = Gtk.Entry(placeholder_text="Una frase que lo describa", width_chars=24)
-        persona = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=70)
-        persona.add_css_class("card")
-        style = self._dropdown([("Puntos (dibujos en gris, como Kaesar)", "dither"),
-                                ("Imagen a color, tal cual", "image")], lambda: "dither",
-                               lambda v: self._ws_new.__setitem__("style", v), 260)
-        male = Gtk.Switch(active=True)
-        male.connect("notify::active", lambda w, _p: self._ws_new.__setitem__("male", w.get_active()))
-        folder_label = Gtk.Label(label="Ninguna carpeta elegida.", xalign=0, wrap=True)
-        folder_label.add_css_class("mono")
-        pick = Gtk.Button(label="Elegir carpeta")
+        """Crea tu skin: parte de un busto, de Nyra o de tus dibujos; elige colores, personalidad y voz."""
+        import skin_maker
+        self._sm = skin_maker
+        self._cr = {"base": "kaesar", "folder": "", "colors": skin_maker.default_colors("kaesar"),
+                    "id": "", "version": "", "frame": 0}
+        self._cr_preview = skin_maker.Preview()
+        area = Gtk.DrawingArea(content_width=168, content_height=224)
+        area.set_draw_func(self._cr_draw)
+        self._cr_area = area
+        shown = Gtk.Frame(child=area, valign=Gtk.Align.START)
+        shown.add_css_class("card")
 
-        def chosen(path):
-            self._ws_new["folder"] = path
-            found = [p for p in skins.POSES if os.path.isfile(os.path.join(path, p + ".png"))]
-            folder_label.set_text(path + "\nPoses: " + (", ".join(found) or "ninguna (falta idle.png)"))
+        self._cr_base = Gtk.DropDown.new_from_strings(["…"])
+        self._cr_base.set_size_request(250, -1)
+        self._cr_base.connect("notify::selected", self._cr_base_changed)
+        self._cr_colors = Gtk.Box(spacing=6)
+        self._cr_folder_label = Gtk.Label(label="Ninguna carpeta elegida.", xalign=0, wrap=True, max_width_chars=34)
+        self._cr_folder_label.add_css_class("dim")
+        pick = Gtk.Button(label="Elegir carpeta…")
+        pick.connect("clicked", self._cr_choose_folder)
+        self._cr_folder_row = self._vbox(pick, self._cr_folder_label)
+        self._cr_status = Gtk.Label(xalign=0, wrap=True, max_width_chars=34)
+        self._cr_status.add_css_class("dim")
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True)
+        for title, widget in (("Partir de", self._cr_base), ("Colores", self._cr_colors), (None, self._cr_folder_row),
+                              (None, self._cr_status)):
+            if title:
+                t = Gtk.Label(label=title, xalign=0)
+                t.add_css_class("row-title")
+                side.append(t)
+            side.append(widget)
+        top = Gtk.Box(spacing=16, margin_bottom=6)
+        top.append(shown)
+        top.append(side)
 
-        def choose(*_):
-            if hasattr(Gtk, "FileDialog"):
-                def done(dlg, result):
-                    try:
-                        f = dlg.select_folder_finish(result)
-                    except GLib.Error:
-                        return
-                    if f and f.get_path():
-                        chosen(f.get_path())
-                Gtk.FileDialog(title="Carpeta con las poses").select_folder(self, None, done)
-        pick.connect("clicked", choose)
-        result = Gtk.Label(xalign=0, wrap=True, selectable=True)
-        result.add_css_class("dim")
-        export = Gtk.Button(label="Crear el .zip")
-        export.add_css_class("suggested-action")
+        self._cr_name = Gtk.Entry(placeholder_text="Nombre del personaje", width_chars=24)
+        self._cr_author = Gtk.Entry(text=self.cfg.get("user_name") or "", placeholder_text="Tu nombre", width_chars=24)
+        self._cr_desc = Gtk.Entry(placeholder_text="Una frase que lo describa", width_chars=24)
+        self._cr_voices = nyra_voice.voice_choices()
+        self._cr_voice = Gtk.DropDown.new_from_strings([label for label, _v in self._cr_voices])
+        self._cr_voice.set_size_request(250, -1)
+        self._cr_male = Gtk.Switch(active=True)
+        self._cr_persona = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, height_request=96)
+        self._cr_persona.add_css_class("card")
+        count = Gtk.Label(label=f"0 / {skins.MAX_PERSONALITY}", xalign=1)
+        count.add_css_class("dim")
 
-        def do_export(*_):
-            title = name.get_text().strip()
-            buf = persona.get_buffer()
-            meta = {"id": re.sub(r"[^a-z0-9]+", "-", _plain(title))[:40].strip("-") or "mi-skin",
-                    "name": title, "author": author.get_text().strip(), "version": "1.0",
-                    "description": desc.get_text().strip(), "style": self._ws_new["style"],
-                    "colors": dict(nyra_config.DEFAULT_STATUE_COLORS),
-                    "character": {"male": self._ws_new["male"],
-                                  "personality": buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)}}
-            if not self._ws_new["folder"]:
-                result.set_text("Elige primero la carpeta con las poses.")
-                return
-            out = os.path.join(skins.downloads_dir(), f"skin-{meta['id']}.zip")
-            try:
-                skins.export(self._ws_new["folder"], meta, out)
-                result.set_text(f"✔ Creado: {out}\nPruébalo con «Instalar desde un .zip…» y pásalo a tus amigos. "
-                                "Para publicarlo en el workshop, súbelo a la carpeta workshop del repositorio.")
-            except (skins.SkinError, OSError) as e:
-                result.set_text(f"⚠ {e}")
-        export.connect("clicked", do_export)
+        def counted(buf):
+            n = buf.get_char_count()
+            count.set_text(f"{n} / {skins.MAX_PERSONALITY}" + ("  (se recortará)" if n > skins.MAX_PERSONALITY else ""))
+        self._cr_persona.get_buffer().connect("changed", counted)
+
+        save = Gtk.Button(label="Guardar y usar")
+        save.add_css_class("suggested-action")
+        save.connect("clicked", lambda *_: self._cr_save(use=True))
+        send = Gtk.Button(label="Enviar a mis amigos")
+        send.connect("clicked", lambda *_: self._cr_send())
+        publish = Gtk.Button(label="Publicar en el Workshop")
+        publish.connect("clicked", lambda *_: self._cr_publish())
+        new = Gtk.Button(label="Empezar de cero")
+        new.connect("clicked", lambda *_: self._cr_load(None))
+        actions = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=4, column_spacing=6,
+                              row_spacing=6, homogeneous=False)
+        for b in (save, send, publish, new):
+            actions.append(b)
+        self._cr_result = Gtk.Label(xalign=0, wrap=True, selectable=True)
+        self._cr_result.add_css_class("dim")
+        guide = Gtk.Label(xalign=0, wrap=True, use_markup=True, label=(
+            "¿Vas a dibujar tus propias poses? Lee el <a href=\"https://github.com/"
+            f"{(self.cfg.get('updates') or {}).get('repo', '')}/blob/main/workshop/MANUAL-SKINS.md\">"
+            "manual para crear skins</a>: tamaños, nombres de las poses y cómo publicarlo."))
+        guide.add_css_class("dim")
+
+        self._cr_refresh_bases()
+        self._cr_rebuild_colors()
+        self._cr_refresh()
+        GLib.timeout_add(850, self._cr_tick)
         return self._card(
-            self._row("Nombre", None, name),
-            self._row("Autor", None, author),
-            self._row("Descripción", None, desc),
-            self._row("Personalidad", "Cómo es y cómo habla (máximo 1500 letras).", None, below=persona),
-            self._row("Estilo de dibujo", "Las poses son PNG transparentes mirando a la derecha: idle.png "
-                      "(obligatoria) y, si quieres, blink, happy, talk, wave, walk1, walk2, dance1, dance2.", style),
-            self._row("Personaje masculino", "Elige la voz por defecto.", male),
-            self._row("Carpeta con las poses", None, pick, below=folder_label),
-            self._row(None, None, export, below=result),
+            self._row(None, None, None, below=top),
+            self._row("Nombre", None, self._cr_name),
+            self._row("Autor", "Sale en el Workshop junto al skin.", self._cr_author),
+            self._row("Descripción", None, self._cr_desc),
+            self._row("Voz", None, self._cr_voice),
+            self._row("Personaje masculino", "Para hablar de él o de ella como toca.", self._cr_male),
+            self._row("Personalidad", "Quién es, cómo habla, qué le gusta. Es su forma de ser, no órdenes: "
+                      "nunca le da permisos.", count, below=self._cr_persona),
+            self._row(None, None, None, below=self._vbox(actions, self._cr_result, guide)),
         )
+
+    def _cr_tick(self):
+        if self._cr_area.get_root() is None:
+            self._cr_preview.close()
+            return False
+        if self._cr_area.get_mapped():
+            self._cr["frame"] += 1
+            self._cr_area.queue_draw()
+        return True
+
+    def _cr_draw(self, _area, ctx, width, height):
+        pose = self._sm.ANIMATION[self._cr["frame"] % len(self._sm.ANIMATION)]
+        self._cr_preview.draw(ctx, width, height, pose, background="#17141b")
+
+    def _cr_refresh(self):
+        self._cr_preview.update(self._cr["base"], self._cr["folder"], self._cr["colors"],
+                                restore=self.cfg.get("colors"))
+        self._cr_status.set_text(("⚠ " + self._cr_preview.error) if self._cr_preview.error else "")
+        self._cr_folder_row.set_visible(self._sm.needs_folder(self._cr["base"]))
+        self._cr_area.queue_draw()
+
+    def _cr_refresh_bases(self):
+        self._cr_bases = self._sm.bases()
+        values = [v for _l, v in self._cr_bases]
+        self._loading = True
+        self._cr_base.set_model(Gtk.StringList.new([label for label, _v in self._cr_bases]))
+        self._cr_base.set_selected(values.index(self._cr["base"]) if self._cr["base"] in values else 0)
+        self._loading = False
+        if self._cr["base"] not in values:
+            self._cr["base"] = values[0]
+
+    def _cr_base_changed(self, dd, _p):
+        if self._loading or dd.get_selected() >= len(self._cr_bases):
+            return
+        self._cr["base"] = self._cr_bases[dd.get_selected()][1]
+        self._cr["colors"] = self._sm.default_colors(self._cr["base"])
+        self._cr_rebuild_colors()
+        self._cr_refresh()
+
+    def _cr_rebuild_colors(self):
+        child = self._cr_colors.get_first_child()
+        while child:
+            self._cr_colors.remove(child)
+            child = self._cr_colors.get_first_child()
+        keys = self._sm.color_keys(self._cr["base"])
+        if not keys:
+            note = Gtk.Label(label="Este dibujo ya trae sus colores.", xalign=0)
+            note.add_css_class("dim")
+            self._cr_colors.append(note)
+            return
+        for key, tip in keys:
+            rgba = Gdk.RGBA()
+            rgba.parse(self._cr["colors"].get(key) or "#ffffff")
+            if hasattr(Gtk, "ColorDialogButton"):
+                btn = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False, title=tip))
+                btn.set_rgba(rgba)
+                btn.connect("notify::rgba", lambda b, _p, k=key: self._cr_color(k, b.get_rgba()))
+            else:
+                btn = Gtk.ColorButton(rgba=rgba, title=tip)
+                btn.connect("color-set", lambda b, k=key: self._cr_color(k, b.get_rgba()))
+            btn.set_tooltip_text(tip)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            box.append(btn)
+            label = Gtk.Label(label=tip)
+            label.add_css_class("dim")
+            box.append(label)
+            self._cr_colors.append(box)
+        reset = Gtk.Button(label="↺", tooltip_text="Colores originales", valign=Gtk.Align.START)
+        reset.connect("clicked", lambda *_: (self._cr.__setitem__("colors", self._sm.default_colors(self._cr["base"])),
+                                             self._cr_rebuild_colors(), self._cr_refresh()))
+        self._cr_colors.append(reset)
+
+    def _cr_color(self, key, c):
+        self._cr["colors"][key] = sprite.rgb_to_hex((c.red, c.green, c.blue))
+        self._cr_refresh()
+
+    def _cr_choose_folder(self, *_):
+        def chosen(path):
+            self._cr["folder"] = path
+            found = [p for p in skins.POSES if os.path.isfile(os.path.join(path, p + ".png"))]
+            self._cr_folder_label.set_text(path + "\nPoses: " + (", ".join(found) or "ninguna (falta idle.png)"))
+            self._cr_refresh()
+        if hasattr(Gtk, "FileDialog"):
+            def done(dlg, result):
+                try:
+                    f = dlg.select_folder_finish(result)
+                except GLib.Error:
+                    return
+                if f and f.get_path():
+                    chosen(f.get_path())
+            Gtk.FileDialog(title="Carpeta con tus poses (idle.png, talk.png…)").select_folder(self, None, done)
+        else:
+            chooser = Gtk.FileChooserNative(title="Carpeta con tus poses", transient_for=self,
+                                            action=Gtk.FileChooserAction.SELECT_FOLDER)
+
+            def response(dlg, code):
+                if code == Gtk.ResponseType.ACCEPT and dlg.get_file():
+                    chosen(dlg.get_file().get_path())
+                self._chooser = None
+            chooser.connect("response", response)
+            self._chooser = chooser
+            chooser.show()
+
+    def _cr_fields(self):
+        buf = self._cr_persona.get_buffer()
+        i = self._cr_voice.get_selected()
+        return {"id": self._cr["id"], "version": self._cr["version"], "name": self._cr_name.get_text().strip(),
+                "author": self._cr_author.get_text().strip(), "description": self._cr_desc.get_text().strip(),
+                "personality": buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False).strip(),
+                "voice": self._cr_voices[i][1] if i < len(self._cr_voices) else "",
+                "male": self._cr_male.get_active()}
+
+    def _cr_make(self):
+        """Crea e instala el skin. Devuelve su meta, o None (y explica el problema)."""
+        try:
+            meta, blob = self._sm.make(self._cr_fields(), self._cr["base"], self._cr["folder"], self._cr["colors"],
+                                       restore=self.cfg.get("colors"))
+            skins.install_zip(blob)
+            path = self._sm.save_zip(meta, blob)
+        except (skins.SkinError, OSError) as e:
+            self._cr_result.set_text(f"⚠ {e}")
+            return None
+        self._cr["id"], self._cr["version"] = meta["id"], meta["version"]      # guardar otra vez lo actualiza
+        self._cr_refresh_bases()
+        self._refresh_avatar_choices()
+        self._ws_refresh_installed()
+        meta["path"] = path
+        return meta
+
+    def _cr_save(self, use=True):
+        meta = self._cr_make()
+        if not meta:
+            return
+        if use:
+            self._set_avatar("skin:" + meta["id"])
+            self._refresh_avatar_choices()
+            self.changed()
+            self._ws_refresh_installed()
+        self._cr_result.set_text(f"✔ «{meta['name']}» v{meta['version']} guardado" + (" y puesto" if use else "") +
+                                 f". Copia del .zip: {meta['path']}")
+
+    def _cr_send(self):
+        if not self.app.friends.ready():
+            self._cr_result.set_text("⚠ Para enviarlo, primero únete a un grupo en Ajustes → Amigos.")
+            return
+        meta = self._cr_make()
+        if meta:
+            self._cr_result.set_text(f"Enviando «{meta['name']}» a tu grupo…")
+            self.app.share_skin(meta["id"], "*", done=lambda ok, text: self._cr_result.set_text(
+                ("✔ " if ok else "⚠ ") + text))
+
+    def _cr_publish(self):
+        meta = self._cr_make()
+        if not meta:
+            return
+        import apps
+        repo = (self.cfg.get("updates") or {}).get("repo", "")
+        apps.open_link(self._sm.publish_url(repo, meta))
+        self._open_path(os.path.dirname(meta["path"]))
+        self._cr_result.set_text(
+            f"Se abrió el formulario del Workshop en GitHub (necesitas una cuenta gratis) y la carpeta donde está "
+            f"«{os.path.basename(meta['path'])}». Arrastra ese archivo al recuadro «Archivo del skin», marca las "
+            "reglas y pulsa «Submit new issue». Un bot lo revisa en minutos y, cuando se apruebe, saldrá en el "
+            "catálogo para todos.")
+
+    def _cr_load(self, skin_id):
+        """Carga un skin instalado en el creador (o lo deja en blanco con None)."""
+        f = self._sm.fields_of(skin_id) if skin_id else None
+        f = f or {"id": "", "version": "", "name": "", "author": self.cfg.get("user_name") or "", "description": "",
+                  "personality": "", "voice": "", "male": True, "base": "kaesar", "colors": {}}
+        self._cr.update(id=f["id"], version=f["version"], base=f["base"], folder="")
+        self._cr["colors"] = f["colors"] or self._sm.default_colors(f["base"])
+        self._cr_name.set_text(f["name"])
+        self._cr_author.set_text(f["author"])
+        self._cr_desc.set_text(f["description"])
+        self._cr_persona.get_buffer().set_text(f["personality"])
+        self._cr_male.set_active(f["male"])
+        voices = [v for _l, v in self._cr_voices]
+        self._cr_voice.set_selected(voices.index(f["voice"]) if f["voice"] in voices else 0)
+        self._cr_refresh_bases()
+        self._cr_rebuild_colors()
+        self._cr_refresh()
+        self._cr_result.set_text(f"Editando «{f['name']}». Cambia lo que quieras y pulsa «Guardar y usar»."
+                                 if skin_id else "")
+        self._cr_name.grab_focus()
+
+    def skins_changed(self):
+        """Lo llama el personaje cuando instala un skin que te ha mandado un amigo."""
+        self._refresh_avatar_choices()
+        self._ws_refresh_installed()
+        if hasattr(self, "_cr_base"):
+            self._cr_refresh_bases()
 
     def _page_system(self):
         autostart = Gtk.Switch(active=os.path.exists(AUTOSTART_PATH))
@@ -1320,9 +1545,3 @@ class SettingsWindow(Gtk.Window):
         self.app.settings_win = None
         self.close()
         self.app.open_settings()
-
-
-def _plain(text):
-    import unicodedata
-    text = unicodedata.normalize("NFKD", (text or "").lower())
-    return "".join(c for c in text if not unicodedata.combining(c))

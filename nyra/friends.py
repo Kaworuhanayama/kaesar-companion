@@ -13,6 +13,10 @@ Seguridad (no se rompe)
   de texto (se muestran y, si quieres, se leen en voz alta), y gestos de una
   lista cerrada (bailar, saludar). Su texto jamas se le pasa a la IA.
 - Se ignora lo que no se pueda descifrar, lo que tenga mas de un dia y lo repetido.
+- Un amigo puede OFRECERTE un skin (aspecto + personalidad). Nunca se instala solo:
+  tu personaje te pregunta, y el .zip pasa las mismas pruebas que cualquier skin
+  (solo imagenes y datos, nada de codigo). Viaja cifrado como adjunto, o como
+  referencia al catalogo del workshop si ya esta publicado.
 """
 
 import base64
@@ -41,6 +45,8 @@ except ImportError:                     # sin la libreria no hay amigos (todo lo
 DEFAULT_SERVER = "https://ntfy.sh"
 EMOTES = ("dance", "wave")             # lo unico que un amigo puede hacer que haga tu personaje
 MAX_TEXT = 500
+MAX_SHARE = 2 * 1024 * 1024             # skin cifrado (los servidores publicos limitan los adjuntos)
+SKIN_ID = re.compile(r"[a-z0-9][a-z0-9-]{1,39}")
 PING_EVERY = 600                        # segundos entre avisos de «sigo conectado»
 ONLINE_FOR = 16 * 60
 STATE_PATH = os.path.join(nyra_config.CACHE_DIR, "amigos.json")
@@ -90,6 +96,7 @@ class Friends:
         self.inbox = collections.deque(maxlen=40)
         self.seen_ids = collections.deque(maxlen=300)
         self.last_emote = {}
+        self.last_skin = {}
         self.thread = None
         self.stop_flag = threading.Event()
         self.topic = self.fernet = None
@@ -162,7 +169,7 @@ class Friends:
                             continue
                         if ev.get("event") == "message":
                             self.last_id = ev.get("id") or self.last_id
-                            self._receive(ev.get("id"), ev.get("message") or "")
+                            self._receive(ev.get("id"), ev.get("message") or "", ev.get("attachment"))
                         if time.time() - last_ping > PING_EVERY:
                             last_ping = time.time()
                             self.send("ping")
@@ -174,7 +181,7 @@ class Friends:
                 backoff = min(backoff * 2, 120)
 
     # ------------------------------------------------------------ recibir
-    def _receive(self, msg_id, token):
+    def _receive(self, msg_id, token, attachment=None):
         if not token or msg_id in self.seen_ids:
             return
         self.seen_ids.append(msg_id)
@@ -206,22 +213,42 @@ class Friends:
             if emote in EMOTES and now - self.last_emote.get(sender, 0) > 8:      # sin spam de bailes
                 self.last_emote[sender] = now
                 self.schedule(self.on_event, "emote", {"from": sender, "name": name, "emote": emote})
+        elif kind == "skin" and self.settings.get("skins", True):
+            item = self._skin_offer(sender, name, data, attachment, now)
+            if item:
+                self.schedule(self.on_event, "skin", item)
         elif kind == "hello" and first_time:
             self.schedule(self.on_event, "online", {"from": sender, "name": name, "char": char})
         self._save_state()
 
+    def _skin_offer(self, sender, name, data, attachment, now):
+        info = data.get("skin") if isinstance(data.get("skin"), dict) else {}
+        skin_id = str(info.get("id") or "")
+        if not SKIN_ID.fullmatch(skin_id) or now - self.last_skin.get(sender, 0) < 30:
+            return None
+        url = ""
+        if not data.get("catalog"):
+            url = str((attachment or {}).get("url") or "")
+            if not url.startswith(self._server() + "/"):        # el adjunto tiene que estar en nuestro servidor
+                return None
+        self.last_skin[sender] = now
+        return {"from": sender, "name": name, "catalog": bool(data.get("catalog")), "url": url,
+                "skin": {"id": skin_id, "name": _clean(info.get("name"), 30) or skin_id,
+                         "author": _clean(info.get("author"), 40) or "anónimo",
+                         "version": _clean(info.get("version"), 12)}}
+
     # ------------------------------------------------------------ enviar
+    def _token(self, kind, to, **extra):
+        payload = {"v": 1, "from": self.my_id(), "name": self.my_name(), "char": nyra_config.who(self.cfg),
+                   "kind": kind, "to": to, "t": round(time.time())}
+        payload.update({k: v for k, v in extra.items() if v})
+        return self.fernet.encrypt(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
     def send(self, kind, to="*", text="", emote="", wait=False):
         """Envia algo al grupo (en segundo plano salvo wait=True). Devuelve (ok, mensaje)."""
         if not self.fernet:
             return False, "No estás en ningún grupo de amigos (Ajustes → Amigos)."
-        payload = {"v": 1, "from": self.my_id(), "name": self.my_name(), "char": nyra_config.who(self.cfg),
-                   "kind": kind, "to": to, "t": round(time.time())}
-        if text:
-            payload["text"] = _clean(text, MAX_TEXT)
-        if emote:
-            payload["emote"] = emote
-        token = self.fernet.encrypt(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        token = self._token(kind, to, text=_clean(text, MAX_TEXT) if text else "", emote=emote)
         headers = {"User-Agent": "Kaesar", "Content-Type": "text/plain"}
         if kind in ("ping", "bye"):
             headers["Cache"] = "no"                  # los avisos de presencia no se guardan en el servidor
@@ -240,6 +267,52 @@ class Friends:
             return post(), ""
         threading.Thread(target=post, daemon=True).start()
         return True, ""
+
+    def send_skin(self, to, meta, blob=None):
+        """Ofrece un skin al grupo. Con blob=None solo manda la referencia del catalogo.
+        Se llama desde un hilo (espera la subida). Devuelve (ok, mensaje)."""
+        if not self.fernet:
+            return False, "No estás en ningún grupo de amigos (Ajustes → Amigos)."
+        info = {k: meta.get(k, "") for k in ("id", "name", "author", "version")}
+        token = self._token("skin", to, skin=info, catalog=blob is None)
+        url = f"{self._server()}/{self.topic}"
+        if blob is None:
+            req = urllib.request.Request(url, data=token, headers={"User-Agent": "Kaesar"}, method="POST")
+        else:
+            body = self.fernet.encrypt(blob)
+            if len(body) > MAX_SHARE:
+                return False, ("Ese skin pesa demasiado para mandarlo por Amigos. Exporta el .zip y pásaselo "
+                               "por otro lado; se instala en Ajustes → Workshop.")
+            req = urllib.request.Request(url, data=body, method="PUT", headers={
+                "User-Agent": "Kaesar", "Filename": "skin.kaesar", "X-Message": token.decode("ascii")})
+        try:
+            urllib.request.urlopen(req, timeout=60).read()
+        except urllib.error.HTTPError as e:
+            if e.code == 413:
+                return False, "El servidor de Amigos no acepta archivos tan grandes. Pásale el .zip por otro lado."
+            return False, f"No pude enviar el skin: {e}"
+        except (urllib.error.URLError, OSError) as e:
+            return False, f"No pude enviar el skin: {e}"
+        return True, ""
+
+    def fetch_skin(self, item, repo):
+        """Descarga (y descifra) el skin que te ofrecio un amigo. Devuelve los bytes del .zip."""
+        import skins
+        if item.get("catalog"):
+            for entry in skins.catalog(repo):
+                if entry["id"] == item["skin"]["id"] and entry["zip"]:
+                    return skins.download(entry["zip"])
+            raise skins.SkinError("Ese skin ya no está en el catálogo del Workshop.")
+        try:
+            data = skins.download(item["url"], limit=MAX_SHARE)
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410):
+                raise skins.SkinError("El skin caducó en el servidor (duran unas horas). Pídele que te lo mande otra vez.")
+            raise
+        try:
+            return self.fernet.decrypt(data, ttl=86400)
+        except InvalidToken:
+            raise skins.SkinError("El skin llegó dañado o no es de tu grupo.")
 
     def send_text(self, to, text):
         return self.send("msg", to=to, text=text)
